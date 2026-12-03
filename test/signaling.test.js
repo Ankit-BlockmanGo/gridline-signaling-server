@@ -55,15 +55,23 @@ test('creates two-player rooms and relays WebRTC signaling only to the peer', as
   const guest = await connectClient();
   const spectator = await connectClient();
 
-  const created = await emitAck(host, 'room:create');
+  const created = await new Promise(resolve => host.emit('room:create', { username: 'HostName' }, resolve));
   assert.equal(created.ok, true);
   assert.match(created.roomCode, /^[A-HJ-NP-Z2-9]{6}$/);
+  assert.equal(created.yourName, 'HostName');
 
   const peerJoined = waitFor(host, 'peer:joined');
-  const joined = await emitAck(guest, 'room:join', { roomCode: created.roomCode.toLowerCase() });
+  const joined = await emitAck(guest, 'room:join', {
+    roomCode: created.roomCode.toLowerCase(),
+    username: 'GuestName'
+  });
   assert.equal(joined.ok, true);
   assert.equal(joined.role, 'guest');
-  assert.equal((await peerJoined).peerId, guest.id);
+  assert.equal(joined.yourName, 'GuestName');
+  assert.equal(joined.opponentName, 'HostName');
+  const joinedPeer = await peerJoined;
+  assert.equal(joinedPeer.peerId, guest.id);
+  assert.equal(joinedPeer.username, 'GuestName');
 
   const offerReceived = waitFor(guest, 'signal');
   assert.deepEqual(
@@ -110,11 +118,15 @@ test('rejects invalid and oversized signaling payloads', async () => {
 test('quick match pairs two players and relays moves in turn order', async () => {
   const first = await connectClient();
   const second = await connectClient();
-  assert.deepEqual(await emitAck(first, 'matchmaking:join'), { ok: true, status: 'waiting' });
+  assert.deepEqual(await new Promise(resolve =>
+    first.emit('matchmaking:join', { username: 'FirstPlayer' }, resolve)
+  ), { ok: true, status: 'waiting' });
 
   const firstMatch = waitFor(first, 'match:found');
   const secondMatch = waitFor(second, 'match:found');
-  const secondQueueResult = await emitAck(second, 'matchmaking:join');
+  const secondQueueResult = await new Promise(resolve =>
+    second.emit('matchmaking:join', { username: 'SecondPlayer' }, resolve)
+  );
   assert.equal(secondQueueResult.ok, true);
   assert.equal(secondQueueResult.status, 'matched');
 
@@ -122,6 +134,11 @@ test('quick match pairs two players and relays moves in turn order', async () =>
   assert.equal(firstResult.roomCode, secondResult.roomCode);
   assert.equal(firstResult.role, 'host');
   assert.equal(secondResult.role, 'guest');
+  assert.equal(firstResult.yourName, 'FirstPlayer');
+  assert.equal(firstResult.opponentName, 'SecondPlayer');
+  assert.equal(secondResult.yourName, 'SecondPlayer');
+  assert.equal(secondResult.opponentName, 'FirstPlayer');
+  assert.equal(firstResult.matchType, 'quick');
 
   assert.deepEqual(
     await emitAck(second, 'game:move', { move: 4, ply: 0 }),

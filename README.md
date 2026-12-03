@@ -16,9 +16,9 @@ For production, set `ALLOWED_ORIGINS` to a comma-separated list of exact web ori
 
 ## Socket.IO events
 
-- `room:create` with an acknowledgement callback creates a six-character invite room. The response is `{ ok, roomCode, role: "host" }`.
-- `room:join` with `{ roomCode }` joins a waiting invite room. The response includes `{ ok, roomCode, role: "guest", peerId }`. The host receives `peer:joined`.
-- `matchmaking:join` puts a client in the quick-match queue. The acknowledgement is `{ ok, status: "waiting" }` or `{ ok, status: "matched", roomCode, role }`. Both paired clients receive `match:found` with their role and room code.
+- `room:create` with `{ username }` and an acknowledgement callback creates a six-character invite room. The response includes `{ ok, roomCode, role: "host", yourName }`.
+- `room:join` with `{ roomCode, username }` joins a waiting invite room. The response includes `{ ok, roomCode, role: "guest", peerId, yourName, opponentName }`. The host receives `peer:joined` with the guest's username.
+- `matchmaking:join` with `{ username }` puts a client in the quick-match queue. The acknowledgement is `{ ok, status: "waiting" }` or `{ ok, status: "matched", roomCode, role, yourName, opponentName }`. Both paired clients receive `match:found` with their role, names, and room code.
 - `matchmaking:cancel` removes a waiting client from the quick-match queue.
 - `signal:relay` with `{ type, data }` relays an `offer`, `answer`, or `ice-candidate` to the other room member. Signaling payloads are limited to 16 KiB.
 - `game:move` with `{ move, ply }` relays a move to the other room member. `move` must be a cell index from 0 to 80 and `ply` must match the room's expected turn. The server assigns X to the host/first quick-match player and O to the guest/second player. Clients must still validate Ultimate Tic-Tac-Toe legality locally.

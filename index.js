@@ -146,7 +146,9 @@ function createSignalingServer() {
       guestId: guest ? guest.id : null,
       createdAt: Date.now(),
       matchType,
-      nextPly: 0
+      nextPly: 0,
+      hostName: host.data.playerName || 'Player',
+      guestName: guest ? guest.data.playerName || 'Player' : null
     };
     rooms.set(code, room);
     host.data.roomCode = code;
@@ -160,6 +162,17 @@ function createSignalingServer() {
     return { code, room };
   }
 
+  function getPlayerName(payload) {
+    const name = payload && typeof payload.username === 'string'
+      ? payload.username.trim().slice(0, 20)
+      : '';
+    return /^[A-Za-z0-9_-]{1,20}$/.test(name) ? name : 'Player';
+  }
+
+  function roomName(socket) {
+    return socket.data.playerName || 'Player';
+  }
+
   function isValidSignal(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
     try {
@@ -170,12 +183,22 @@ function createSignalingServer() {
   }
 
   io.on('connection', socket => {
-    socket.on('room:create', (acknowledge) => {
+    socket.on('room:create', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload;
+        payload = null;
+      }
       removeFromMatchmaking(socket);
       leaveCurrentRoom(socket);
 
+      socket.data.playerName = getPlayerName(payload);
       const { code } = createRoom(socket, null, 'invite');
-      reply(acknowledge, { ok: true, roomCode: code, role: 'host' });
+      reply(acknowledge, {
+        ok: true,
+        roomCode: code,
+        role: 'host',
+        yourName: socket.data.playerName
+      });
     });
 
     socket.on('room:join', (payload, acknowledge) => {
@@ -206,8 +229,10 @@ function createSignalingServer() {
 
       removeFromMatchmaking(socket);
       leaveCurrentRoom(socket);
+      socket.data.playerName = getPlayerName(payload);
       room.guestId = socket.id;
       room.nextPly = 0;
+      room.guestName = socket.data.playerName;
       socket.data.roomCode = code;
       socket.data.role = 'guest';
       socket.join(roomChannel(code));
@@ -215,16 +240,23 @@ function createSignalingServer() {
         ok: true,
         roomCode: code,
         role: 'guest',
-        peerId: room.hostId
+        peerId: room.hostId,
+        yourName: room.guestName,
+        opponentName: room.hostName
       });
       io.to(room.hostId).emit('peer:joined', {
         peerId: socket.id,
         role: 'guest',
-        roomCode: code
+        roomCode: code,
+        username: room.guestName
       });
     });
 
-    socket.on('matchmaking:join', acknowledge => {
+    socket.on('matchmaking:join', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload;
+        payload = null;
+      }
       if (socket.data.matchmaking) {
         reply(acknowledge, { ok: true, status: 'waiting' });
         return;
@@ -232,6 +264,7 @@ function createSignalingServer() {
 
       removeFromMatchmaking(socket);
       leaveCurrentRoom(socket);
+      socket.data.playerName = getPlayerName(payload);
 
       let opponent;
       while (matchmakingQueue.length && !opponent) {
@@ -252,10 +285,21 @@ function createSignalingServer() {
       opponent.data.matchmaking = false;
       socket.data.matchmaking = false;
       const { code } = createRoom(opponent, socket, 'quick');
-      const match = { roomCode: code };
-      io.to(opponent.id).emit('match:found', { ...match, role: 'host' });
-      io.to(socket.id).emit('match:found', { ...match, role: 'guest' });
-      reply(acknowledge, { ok: true, status: 'matched', ...match, role: 'guest' });
+      const match = { roomCode: code, matchType: 'quick' };
+      io.to(opponent.id).emit('match:found', {
+        ...match, role: 'host', yourName: roomName(opponent), opponentName: roomName(socket)
+      });
+      io.to(socket.id).emit('match:found', {
+        ...match, role: 'guest', yourName: roomName(socket), opponentName: roomName(opponent)
+      });
+      reply(acknowledge, {
+        ok: true,
+        status: 'matched',
+        ...match,
+        role: 'guest',
+        yourName: roomName(socket),
+        opponentName: roomName(opponent)
+      });
     });
 
     socket.on('matchmaking:cancel', acknowledge => {
